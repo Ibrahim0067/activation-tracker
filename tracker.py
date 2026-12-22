@@ -16,6 +16,7 @@ rebuilds itself in seconds - that is the "automation".
 """
 
 import argparse
+import html
 import json
 from datetime import date, timedelta
 from pathlib import Path
@@ -181,10 +182,10 @@ def write_excel(path, k, acts, health):
 
     # make it look like a report, not a data dump
     wb = load_workbook(path)
-    head = PatternFill("solid", fgColor="1F3A93")
-    colours = {"Overdue": "F8D7DA", "Declining": "F8D7DA", "Never activated": "FFF3CD",
-               "Untapped": "FFF3CD", "Due this week": "FFF3CD", "Growing": "D4EDDA",
-               "Completed": "D4EDDA"}
+    # same palette as the dashboard: blue headers, red only for overdue, light grey for flags to act on
+    head = PatternFill("solid", fgColor="1F4E79")
+    colours = {"Overdue": "F6D5D1", "Declining": "E3E7EB", "Never activated": "E3E7EB",
+               "Untapped": "E3E7EB"}
     for ws in wb.worksheets:
         ws.freeze_panes = "A2"
         for c in ws[1]:
@@ -251,7 +252,7 @@ Activation Tracker (auto-generated)
     path.write_text(text, encoding="utf-8")
 
 
-def write_dashboard(path, k, acts, health, orders, by_type, opps, as_of):
+def write_dashboard(path, k, acts, health, orders, by_type, opps, overdue, as_of):
     t = pd.Timestamp(as_of)
     o = orders[orders.order_date <= t].copy()
     # 7-day weeks counted from 1 Jan; an unfinished last week is left out so the line doesn't fake a drop
@@ -269,6 +270,7 @@ def write_dashboard(path, k, acts, health, orders, by_type, opps, as_of):
     manager = (acts[acts.status.isin(["Completed", "Overdue"])]
                .groupby(["owner", "status"]).size().unstack(fill_value=0)
                .reindex(columns=["Completed", "Overdue"], fill_value=0).sort_index())
+    need = int(sum(hc.get(h, 0) for h in PRIORITY))
 
     data = {
         "weeks": [d.strftime("%d %b") for d in weekly.index],
@@ -278,78 +280,302 @@ def write_dashboard(path, k, acts, health, orders, by_type, opps, as_of):
         "types": by_type.type.tolist(), "type_roi": by_type.return_per_taka.tolist(),
         "managers": manager.index.tolist(), "m_done": manager.Completed.tolist(),
         "m_overdue": manager.Overdue.tolist(),
+        "big_status": str(k["completed"]), "big_health": str(need),
     }
-    rows = "".join(
-        f"<tr><td>{r.company}</td><td>{r.industry}</td><td>{r.employees:,}</td>"
-        f"<td><span class='tag {r.health.split()[0].lower()}'>{r.health}</span></td>"
-        f"<td>{'' if pd.isna(r.change_pct) else f'{r.change_pct:+.0f}%'}</td>"
-        f"<td>{r.suggested_action}</td></tr>"
-        for r in opps.groupby("health", sort=False).head(4).itertuples())
+    esc = html.escape
+
+    # ---- chart titles that state the finding, worked out from this week's numbers
+    titles = {}
+    late = overdue.head(10)
+    if len(late):
+        top = late.iloc[0]
+        titles["overdue"] = (f"{k['overdue']} activations are overdue; the oldest is a {top.type.lower()} "
+                             f"at {esc(top.company)}, {top.days_overdue} days late")
+    else:
+        titles["overdue"] = "No activations are overdue"
+    m = manager.assign(total=manager.Completed + manager.Overdue)
+    m = m[m.total > 0]
+    if len(m) and m.Overdue.sum():
+        share = m.Overdue / m.total
+        w = share.idxmax()
+        titles["mgr"] = (f"{esc(w)} has the highest overdue share: {int(m.loc[w, 'Overdue'])} of "
+                         f"{int(m.loc[w, 'total'])} ({share[w] * 100:.0f}%)")
+    else:
+        titles["mgr"] = "No account manager has overdue activations"
+    if need:
+        biggest = hc[PRIORITY].idxmax()
+        titles["accounts"] = (f"{need} of {k['clients']} accounts need action; "
+                              f"{biggest.lower()} is the largest group ({int(hc[biggest])})")
+    else:
+        titles["accounts"] = "No account needs action this week"
+    if len(by_type):
+        best, worst = by_type.iloc[0], by_type.iloc[-1]
+        titles["types"] = (f"{best.type}s return BDT {best.return_per_taka:.2f} per 1 BDT spent; "
+                           f"{worst.type.lower()}s return {worst.return_per_taka:.2f}" +
+                           (", less than they cost" if worst.return_per_taka < 1 else ""))
+    else:
+        titles["types"] = "No activation has been completed yet"
+    if weekly.sum():
+        titles["weekly"] = (f"Completed activations drove {weekly_act.sum() / weekly.sum() * 100:.0f}% "
+                            f"of full-week revenue")
+    else:
+        titles["weekly"] = "No full week of orders yet"
+    titles["status"] = f"{k['completed']} of {k['activations']} activations completed, {k['overdue']} overdue"
+
+    oldest = f", the oldest {late.iloc[0].days_overdue} days late" if len(late) else ""
+    lede = (f"{k['completion_rate']}% of due activations are done and <span class='red'>{k['overdue']} are "
+            f"overdue</span>{oldest}. {need} accounts need action. Each 1 BDT of activation budget "
+            f"returned BDT {k['activation_roi']:.2f} in orders.")
+
+    # ---- tables
+    late_rows = "".join(
+        f"<tr><td class='co'>{esc(r.company)}</td><td>{esc(r.type)}</td><td>{esc(r.owner)}</td>"
+        f"<td class='num'>{r.planned_date:%d %b}</td><td class='num red'>{r.days_overdue}</td></tr>"
+        for r in late.itertuples()) or "<tr><td colspan='5'>None</td></tr>"
+    acc_rows = "".join(
+        f"<tr><td class='co'>{esc(r.company)}</td><td>{esc(r.industry)}</td>"
+        f"<td class='num'>{r.employees:,}</td>"
+        f"<td><span class='flag {r.health.split()[0].lower()}'>{r.health}</span></td>"
+        f"<td class='num'>{'&ndash;' if pd.isna(r.change_pct) else f'{r.change_pct:+.0f}%'}</td>"
+        f"<td class='act'>{esc(r.suggested_action)}</td></tr>"
+        for r in opps.groupby("health", sort=False).head(4).itertuples()) or \
+        "<tr><td colspan='6'>None</td></tr>"
+
+    # ---- thin count bars (in place of the two doughnuts): same counts, easier to compare
+    def strip(labels, values, classes):
+        total = max(sum(values), 1)
+        bar = "".join(f"<i class='{c}' style='width:{v / total * 100:.2f}%' title='{l}: {v}'></i>"
+                      for l, v, c in zip(labels, values, classes) if v)
+        key = "".join(f"<li><i class='{c}'></i>{l} <b>{v}</b></li>" for l, v, c in zip(labels, values, classes))
+        return f"<div class='strip' aria-hidden='true'>{bar}</div><ul class='key'>{key}</ul>"
+
+    status_strip = strip(status_order, data["status"], ["acc", "red", "g1", "g2", "g3"])
+    flag_order = ["Declining", "Never activated", "Untapped", "Growing", "Stable"]
+    flag_strip = strip(flag_order, [int(hc[f]) for f in flag_order], ["acc", "acc2", "acc3", "g2", "g3"])
 
     # Chart.js is embedded so the dashboard opens offline, with no internet
     chartjs = (HERE / "vendor" / "chart.umd.min.js").read_text(encoding="utf-8")
-    html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+    fill = {
+        "CHARTJS": chartjs, "AS_OF": k["as_of"], "CLIENTS": str(k["clients"]), "LEDE": lede,
+        "COMPLETED": str(k["completed"]), "ACTIVATIONS": str(k["activations"]),
+        "RATE": str(k["completion_rate"]), "OVERDUE": str(k["overdue"]), "DUE": str(k["due_week"]),
+        "REVENUE": f"{k['q1_revenue'] / 1e6:.1f}", "ROI": f"{k['activation_roi']:.2f}",
+        "LATE_ROWS": late_rows, "ACC_ROWS": acc_rows, "LATE_SHOWN": str(len(late)),
+        "STATUS_STRIP": status_strip, "FLAG_STRIP": flag_strip, "DATA": json.dumps(data),
+        **{f"T_{key.upper()}": text for key, text in titles.items()},
+    }
+    page = DASHBOARD_TEMPLATE
+    for key, value in fill.items():
+        page = page.replace("{{" + key + "}}", value)
+    path.write_text(page, encoding="utf-8")
+
+
+# The page itself. Placeholders like {{AS_OF}} are filled in by write_dashboard().
+# One accent (blue), greys for everything else, red only for overdue.
+DASHBOARD_TEMPLATE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Activation Tracker - {k['as_of']}</title>
-<script>{chartjs}</script>
+<title>Activation Tracker &middot; {{AS_OF}}</title>
+<script>{{CHARTJS}}</script>
 <style>
- body{{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f4f6fb;color:#1c2333}}
- header{{background:#1f3a93;color:#fff;padding:22px 32px}}
- header h1{{margin:0;font-size:22px}} header p{{margin:4px 0 0;opacity:.8;font-size:13px}}
- main{{padding:24px 32px;max-width:1240px;margin:auto}}
- .kpis{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}}
- .kpi{{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 3px #0001}}
- .kpi b{{display:block;font-size:24px;margin-top:4px}} .kpi span{{font-size:12px;color:#667}}
- .grid{{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:16px}}
- .card{{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 3px #0001}}
- .card h2{{font-size:14px;margin:0 0 10px}}
- table{{width:100%;border-collapse:collapse;font-size:13px}}
- td,th{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef}}
- .tag{{padding:2px 8px;border-radius:10px;font-size:12px;white-space:nowrap}}
- .never{{background:#fff3cd}} .untapped{{background:#fff3cd}} .declining{{background:#f8d7da}}
- .note{{font-size:12px;color:#889;margin-top:18px}}
- @media(max-width:800px){{.grid{{grid-template-columns:1fr}}}}
-</style></head><body>
-<header><h1>Corporate Activation Tracker</h1>
-<p>Q1 2027 &middot; report as of {k['as_of']} &middot; {k['clients']} corporate clients &middot; SAMPLE DATA</p></header>
-<main>
-<div class="kpis">
- <div class="kpi"><span>Activations completed</span><b>{k['completed']} / {k['activations']}</b></div>
- <div class="kpi"><span>Completion rate (of due)</span><b>{k['completion_rate']}%</b></div>
- <div class="kpi"><span>Overdue</span><b style="color:#c0392b">{k['overdue']}</b></div>
- <div class="kpi"><span>Due next 7 days</span><b>{k['due_week']}</b></div>
- <div class="kpi"><span>Q1 revenue (BDT)</span><b>{k['q1_revenue']/1e6:.1f}M</b></div>
- <div class="kpi"><span>Revenue per 1 BDT of budget</span><b>{k['activation_roi']}</b></div>
+:root{
+ --bg:#fafaf8; --ink:#1f2328; --text-2:#57606a; --text-3:#6e7781; --rule:#d8dee4; --faint:#eef1f4;
+ --acc:#1f4e79; --acc2:#5b80a5; --acc3:#a9bfd6; --g1:#8c959f; --g2:#c4cbd2; --g3:#e3e7eb; --red:#b42318;
+ --sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;color:var(--ink);font:14px/1.5 var(--sans)}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 32px 48px}
+.num,.kpi b{font-variant-numeric:tabular-nums}
+.red{color:var(--red)}
+
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;
+ border-bottom:1px solid var(--ink);padding-bottom:10px}
+h1{font-size:20px;font-weight:600;margin:0}
+header p{margin:0;color:var(--text-2);font-size:13px}
+.lede{font-size:17px;line-height:1.5;margin:18px 0 18px;max-width:900px}
+
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.kpi{padding:12px 14px;border-left:1px solid var(--rule)}
+.kpi:first-child{border-left:0;padding-left:0}
+.kpi span{display:block;font-size:12px;color:var(--text-2);min-height:2.7em}
+.kpi b{display:block;font-size:26px;font-weight:600;line-height:1.15;margin-top:4px}
+.kpi small{color:var(--text-3);font-size:12px}
+.kpi.late b{color:var(--red)}
+
+section{padding:24px 0;border-bottom:1px solid var(--rule);min-width:0}
+.row{display:grid;gap:32px}
+.row.main{grid-template-columns:2fr 1fr}
+.row.half{grid-template-columns:1fr 1fr}
+.row > section{border-bottom:0;padding-bottom:0}
+.block{border-bottom:1px solid var(--rule);padding-bottom:24px}
+h2{font-size:16px;font-weight:600;line-height:1.35;margin:0 0 2px}
+h3{font-size:14px;font-weight:600;line-height:1.35;margin:0 0 2px}
+.sub{font-size:12.5px;color:var(--text-2);margin:0 0 12px}
+.chart{position:relative}
+.chart.big{height:320px}
+.chart.small{height:200px}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:12px;color:var(--text-2);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--ink)}
+td{padding:7px 8px;border-bottom:1px solid var(--faint);vertical-align:top}
+th.num,td.num{text-align:right}
+tbody tr:hover{background:var(--faint)}
+td.co{font-weight:600}
+td.act{color:var(--text-2)}
+.flag{white-space:nowrap}
+.flag.declining{color:var(--acc);font-weight:600}
+
+.strip{display:flex;height:12px;margin:4px 0 8px;background:var(--g3)}
+.strip i{display:block;height:100%}
+.strip i + i{border-left:2px solid var(--bg)}
+.key{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--text-2)}
+.key li{display:flex;align-items:center;gap:6px}
+.key i{display:inline-block;width:10px;height:10px}
+.key b{color:var(--ink);font-weight:600}
+.acc{background:var(--acc)}.acc2{background:var(--acc2)}.acc3{background:var(--acc3)}
+.g1{background:var(--g1)}.g2{background:var(--g2)}.g3{background:var(--g3)}
+i.red{background:var(--red)}
+
+footer{display:flex;justify-content:space-between;gap:16px;margin-top:16px;font-size:12px;color:var(--text-3)}
+
+@media (max-width:960px){
+ .kpis{grid-template-columns:repeat(3,1fr)}
+ .kpi:nth-child(4){border-left:0;padding-left:0}
+ .kpi:nth-child(-n+3){border-bottom:1px solid var(--rule)}
+ .row.main,.row.half{grid-template-columns:1fr;gap:0}
+ .row > section + section{border-top:1px solid var(--rule)}
+}
+@media (max-width:600px){
+ .wrap{padding:20px 16px 36px}
+ header{flex-direction:column;gap:2px}
+ .kpis{grid-template-columns:repeat(2,1fr)}
+ .kpi{border-left:0!important;padding-left:0!important;border-bottom:1px solid var(--rule)}
+ .tbl{overflow-x:auto} .tbl table{min-width:640px}
+}
+@media print{html{background:#fff}.wrap{padding:0}section{break-inside:avoid}}
+</style></head><body><div class="wrap">
+
+<header>
+ <h1>Activation Tracker &middot; weekly report</h1>
+ <p>Q1 2027 &middot; as of {{AS_OF}} &middot; {{CLIENTS}} corporate clients &middot; sample data</p>
+</header>
+
+<p class="lede">{{LEDE}}</p>
+
+<div class="kpis" role="list">
+ <div class="kpi" role="listitem"><span>Activations completed</span><b>{{COMPLETED}}</b><small>of {{ACTIVATIONS}} planned</small></div>
+ <div class="kpi" role="listitem"><span>Completion rate, of those due</span><b>{{RATE}}%</b></div>
+ <div class="kpi late" role="listitem"><span>Overdue</span><b>{{OVERDUE}}</b></div>
+ <div class="kpi" role="listitem"><span>Due in the next 7 days</span><b>{{DUE}}</b></div>
+ <div class="kpi" role="listitem"><span>Q1 revenue so far (BDT)</span><b>{{REVENUE}}M</b></div>
+ <div class="kpi" role="listitem"><span>Revenue per 1 BDT of budget</span><b>{{ROI}}</b></div>
 </div>
-<div class="grid">
- <div class="card"><h2>Weekly revenue (BDT, full weeks): total vs. from completed activations</h2><canvas id="weekly" height="120"></canvas></div>
- <div class="card"><h2>Activation status</h2><canvas id="status"></canvas></div>
- <div class="card"><h2>Return per 1 BDT spent, by activation type</h2><canvas id="types" height="120"></canvas></div>
- <div class="card"><h2>Account health</h2><canvas id="health"></canvas></div>
- <div class="card"><h2>Accounts to act on this week</h2>
-  <table><tr><th>Company</th><th>Industry</th><th>Staff</th><th>Flag</th><th>Last 4 wks</th><th>Suggested action</th></tr>{rows}</table></div>
- <div class="card"><h2>Completed vs overdue, by account manager</h2><canvas id="mgr" height="260"></canvas></div>
+
+<div class="row main block">
+ <section>
+  <h2>{{T_OVERDUE}}</h2>
+  <p class="sub">The {{LATE_SHOWN}} most overdue activations. The full list is on the Overdue sheet of the Excel report.</p>
+  <div class="tbl"><table id="overdue">
+   <thead><tr><th>Company</th><th>Activation</th><th>Owner</th><th class="num">Planned</th><th class="num">Days late</th></tr></thead>
+   <tbody>{{LATE_ROWS}}</tbody></table></div>
+ </section>
+ <section>
+  <h3>{{T_MGR}}</h3>
+  <p class="sub">Activations due so far, by account manager.</p>
+  <div class="chart small" style="height:300px"><canvas id="mgr" role="img" aria-label="Stacked bars of completed and overdue activations by account manager"></canvas></div>
+ </section>
 </div>
-<p class="note">Auto-generated by tracker.py. All companies, people and figures are fictional sample data.</p>
-</main>
+
+<section>
+ <h2>{{T_ACCOUNTS}}</h2>
+ <p class="sub">Every client gets one flag. &ldquo;Last 4 wks&rdquo; is the change in revenue against the four weeks before.</p>
+ {{FLAG_STRIP}}
+ <div class="tbl"><table id="accounts">
+  <thead><tr><th>Company</th><th>Industry</th><th class="num">Staff</th><th>Flag</th><th class="num">Last 4 wks</th><th>Suggested action</th></tr></thead>
+  <tbody>{{ACC_ROWS}}</tbody></table></div>
+</section>
+
+<section>
+ <h2>{{T_TYPES}}</h2>
+ <p class="sub">Revenue from completed activations &divide; their budget, by type. The dashed line at 1 is break-even.</p>
+ <div class="chart big"><canvas id="types" role="img" aria-label="Bar chart of revenue per 1 BDT of budget by activation type"></canvas></div>
+</section>
+
+<div class="row half block">
+ <section>
+  <h3>{{T_WEEKLY}}</h3>
+  <p class="sub">Weekly revenue, BDT, full weeks only.</p>
+  <div class="chart small"><canvas id="weekly" role="img" aria-label="Line chart of weekly revenue"></canvas></div>
+ </section>
+ <section>
+  <h3>{{T_STATUS}}</h3>
+  <p class="sub">All activations planned this quarter.</p>
+  {{STATUS_STRIP}}
+ </section>
+</div>
+
+<footer><span>Generated by tracker.py from the files in data/. Re-run any week: python tracker.py --as-of YYYY-MM-DD</span>
+<span>All companies, people and figures are fictional.</span></footer>
+</div>
+
 <script>
-const D = {json.dumps(data)};
-const blue='#1f3a93', light='#8fa8e8';
-new Chart(document.getElementById('weekly'),{{type:'line',data:{{labels:D.weeks,datasets:[
- {{label:'All orders',data:D.weekly,borderColor:blue,backgroundColor:blue,tension:.3}},
- {{label:'Orders linked to a completed activation',data:D.weekly_act,borderColor:'#27ae60',backgroundColor:'#27ae60',tension:.3}}]}},
- options:{{plugins:{{legend:{{position:'bottom'}}}},scales:{{y:{{beginAtZero:true}}}}}}}});
-new Chart(document.getElementById('status'),{{type:'doughnut',data:{{labels:D.status_labels,datasets:[{{data:D.status,
- backgroundColor:['#27ae60','#c0392b','#f1c40f',light,'#bbb']}}]}},options:{{plugins:{{legend:{{position:'bottom'}}}}}}}});
-new Chart(document.getElementById('types'),{{type:'bar',data:{{labels:D.types,datasets:[{{label:'BDT returned per 1 BDT',data:D.type_roi,backgroundColor:blue}}]}},
- options:{{indexAxis:'y',plugins:{{legend:{{display:false}}}}}}}});
-new Chart(document.getElementById('health'),{{type:'doughnut',data:{{labels:D.health_labels,datasets:[{{data:D.health,
- backgroundColor:['#27ae60',light,'#f1c40f','#c0392b','#e67e22']}}]}},options:{{plugins:{{legend:{{position:'bottom'}}}}}}}});
-new Chart(document.getElementById('mgr'),{{type:'bar',data:{{labels:D.managers,datasets:[
- {{label:'Completed',data:D.m_done,backgroundColor:'#27ae60'}},{{label:'Overdue',data:D.m_overdue,backgroundColor:'#c0392b'}}]}},
- options:{{plugins:{{legend:{{position:'bottom'}}}},scales:{{x:{{stacked:true}},y:{{stacked:true}}}}}}}});
+const D = {{DATA}};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {ink: css('--ink'), t2: css('--text-2'), rule: css('--faint'), acc: css('--acc'),
+           g1: css('--g1'), g2: css('--g2'), red: css('--red'), bg: css('--bg')};
+Chart.defaults.font.family = css('--sans');
+Chart.defaults.font.size = 12;
+Chart.defaults.color = C.t2;
+Chart.defaults.maintainAspectRatio = false;
+Chart.defaults.animation = matchMedia('(prefers-reduced-motion: reduce)').matches ? false : {duration: 300};
+Chart.defaults.plugins.legend.position = 'bottom';
+Chart.defaults.plugins.legend.align = 'start';
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.boxHeight = 10;
+Chart.defaults.plugins.tooltip.backgroundColor = C.ink;
+Chart.defaults.plugins.tooltip.cornerRadius = 0;
+const grid = {color: C.rule, drawTicks: false}, noGrid = {display: false};
+const money = v => v >= 1e6 ? (v / 1e6).toFixed(0) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : v;
+
+// main chart: return per taka by activation type
+const breakEven = {id: 'breakEven', afterDatasetsDraw(ch) {
+ const x = ch.scales.x.getPixelForValue(1), a = ch.chartArea, g = ch.ctx;
+ g.save(); g.strokeStyle = C.ink; g.setLineDash([4, 3]); g.lineWidth = 1;
+ g.beginPath(); g.moveTo(x, a.top); g.lineTo(x, a.bottom); g.stroke();
+ g.setLineDash([]); g.fillStyle = C.t2; g.font = '11px ' + css('--sans'); g.fillText('break-even', x + 4, a.bottom - 4);
+ g.restore();}};
+const valueLabels = {id: 'valueLabels', afterDatasetsDraw(ch) {
+ const g = ch.ctx; g.save(); g.fillStyle = C.ink; g.font = '600 12px ' + css('--sans'); g.textBaseline = 'middle';
+ ch.getDatasetMeta(0).data.forEach((bar, i) => g.fillText(D.type_roi[i].toFixed(2), bar.x + 6, bar.y));
+ g.restore();}};
+new Chart(document.getElementById('types'), {type: 'bar', plugins: [breakEven, valueLabels],
+ data: {labels: D.types, datasets: [{label: 'BDT back per 1 BDT', data: D.type_roi,
+  backgroundColor: D.type_roi.map((v, i) => i === 0 ? C.acc : C.g1), barPercentage: .72}]},
+ options: {indexAxis: 'y', layout: {padding: {right: 40}}, plugins: {legend: {display: false},
+   tooltip: {callbacks: {label: c => ' ' + c.parsed.x.toFixed(2) + ' BDT back per 1 BDT'}}},
+  scales: {x: {beginAtZero: true, grid, border: {display: false}},
+           y: {grid: noGrid, border: {color: C.ink}, ticks: {color: C.ink, font: {size: 13}}}}}});
+
+// supporting: completed vs overdue by manager (red only for overdue)
+new Chart(document.getElementById('mgr'), {type: 'bar',
+ data: {labels: D.managers, datasets: [
+  {label: 'Completed', data: D.m_done, backgroundColor: C.g2, barPercentage: .65},
+  {label: 'Overdue', data: D.m_overdue, backgroundColor: C.red, barPercentage: .65}]},
+ options: {indexAxis: 'y', plugins: {tooltip: {mode: 'index'}},
+  scales: {x: {stacked: true, grid, border: {display: false}},
+           y: {stacked: true, grid: noGrid, border: {color: C.ink}, ticks: {color: C.ink}}}}});
+
+// supporting: weekly revenue
+new Chart(document.getElementById('weekly'), {type: 'line',
+ data: {labels: D.weeks, datasets: [
+  {label: 'All orders', data: D.weekly, borderColor: C.g1, backgroundColor: C.g1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .2},
+  {label: 'Linked to a completed activation', data: D.weekly_act, borderColor: C.acc, backgroundColor: C.acc, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .2}]},
+ options: {interaction: {mode: 'index', intersect: false},
+  plugins: {tooltip: {callbacks: {label: c => ' ' + c.dataset.label + ': BDT ' + c.parsed.y.toLocaleString()}}},
+  scales: {x: {grid: noGrid, border: {color: C.ink}, ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: 6}},
+           y: {beginAtZero: true, grid, border: {display: false}, ticks: {callback: money}}}}});
 </script></body></html>"""
-    path.write_text(html, encoding="utf-8")
 
 
 def main():
@@ -369,7 +595,7 @@ def main():
     xlsx = OUT / f"weekly_report_{stamp}.xlsx"
     by_type, opps, overdue, week = write_excel(xlsx, k, acts, health)
     write_email(OUT / f"weekly_email_{stamp}.txt", k, overdue, week, opps)
-    write_dashboard(OUT / f"dashboard_{stamp}.html", k, acts, health, orders, by_type, opps, as_of)
+    write_dashboard(OUT / f"dashboard_{stamp}.html", k, acts, health, orders, by_type, opps, overdue, as_of)
 
     print(f"Report as of {k['as_of']}")
     print(f"  {k['completed']}/{k['activations']} activations completed, {k['overdue']} overdue, {k['due_week']} due this week")

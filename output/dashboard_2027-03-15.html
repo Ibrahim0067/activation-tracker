@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Activation Tracker - 15 Mar 2027</title>
+<title>Activation Tracker &middot; 15 Mar 2027</title>
 <script>/*!
  * Chart.js v4.4.1
  * https://www.chartjs.org
@@ -17,59 +17,202 @@
 //# sourceMappingURL=chart.umd.js.map
 </script>
 <style>
- body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f4f6fb;color:#1c2333}
- header{background:#1f3a93;color:#fff;padding:22px 32px}
- header h1{margin:0;font-size:22px} header p{margin:4px 0 0;opacity:.8;font-size:13px}
- main{padding:24px 32px;max-width:1240px;margin:auto}
- .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
- .kpi{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 3px #0001}
- .kpi b{display:block;font-size:24px;margin-top:4px} .kpi span{font-size:12px;color:#667}
- .grid{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:16px}
- .card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 3px #0001}
- .card h2{font-size:14px;margin:0 0 10px}
- table{width:100%;border-collapse:collapse;font-size:13px}
- td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #eef}
- .tag{padding:2px 8px;border-radius:10px;font-size:12px;white-space:nowrap}
- .never{background:#fff3cd} .untapped{background:#fff3cd} .declining{background:#f8d7da}
- .note{font-size:12px;color:#889;margin-top:18px}
- @media(max-width:800px){.grid{grid-template-columns:1fr}}
-</style></head><body>
-<header><h1>Corporate Activation Tracker</h1>
-<p>Q1 2027 &middot; report as of 15 Mar 2027 &middot; 250 corporate clients &middot; SAMPLE DATA</p></header>
-<main>
-<div class="kpis">
- <div class="kpi"><span>Activations completed</span><b>383 / 563</b></div>
- <div class="kpi"><span>Completion rate (of due)</span><b>84.4%</b></div>
- <div class="kpi"><span>Overdue</span><b style="color:#c0392b">64</b></div>
- <div class="kpi"><span>Due next 7 days</span><b>42</b></div>
- <div class="kpi"><span>Q1 revenue (BDT)</span><b>112.0M</b></div>
- <div class="kpi"><span>Revenue per 1 BDT of budget</span><b>2.11</b></div>
+:root{
+ --bg:#fafaf8; --ink:#1f2328; --text-2:#57606a; --text-3:#6e7781; --rule:#d8dee4; --faint:#eef1f4;
+ --acc:#1f4e79; --acc2:#5b80a5; --acc3:#a9bfd6; --g1:#8c959f; --g2:#c4cbd2; --g3:#e3e7eb; --red:#b42318;
+ --sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;color:var(--ink);font:14px/1.5 var(--sans)}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 32px 48px}
+.num,.kpi b{font-variant-numeric:tabular-nums}
+.red{color:var(--red)}
+
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;
+ border-bottom:1px solid var(--ink);padding-bottom:10px}
+h1{font-size:20px;font-weight:600;margin:0}
+header p{margin:0;color:var(--text-2);font-size:13px}
+.lede{font-size:17px;line-height:1.5;margin:18px 0 18px;max-width:900px}
+
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.kpi{padding:12px 14px;border-left:1px solid var(--rule)}
+.kpi:first-child{border-left:0;padding-left:0}
+.kpi span{display:block;font-size:12px;color:var(--text-2);min-height:2.7em}
+.kpi b{display:block;font-size:26px;font-weight:600;line-height:1.15;margin-top:4px}
+.kpi small{color:var(--text-3);font-size:12px}
+.kpi.late b{color:var(--red)}
+
+section{padding:24px 0;border-bottom:1px solid var(--rule);min-width:0}
+.row{display:grid;gap:32px}
+.row.main{grid-template-columns:2fr 1fr}
+.row.half{grid-template-columns:1fr 1fr}
+.row > section{border-bottom:0;padding-bottom:0}
+.block{border-bottom:1px solid var(--rule);padding-bottom:24px}
+h2{font-size:16px;font-weight:600;line-height:1.35;margin:0 0 2px}
+h3{font-size:14px;font-weight:600;line-height:1.35;margin:0 0 2px}
+.sub{font-size:12.5px;color:var(--text-2);margin:0 0 12px}
+.chart{position:relative}
+.chart.big{height:320px}
+.chart.small{height:200px}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:12px;color:var(--text-2);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--ink)}
+td{padding:7px 8px;border-bottom:1px solid var(--faint);vertical-align:top}
+th.num,td.num{text-align:right}
+tbody tr:hover{background:var(--faint)}
+td.co{font-weight:600}
+td.act{color:var(--text-2)}
+.flag{white-space:nowrap}
+.flag.declining{color:var(--acc);font-weight:600}
+
+.strip{display:flex;height:12px;margin:4px 0 8px;background:var(--g3)}
+.strip i{display:block;height:100%}
+.strip i + i{border-left:2px solid var(--bg)}
+.key{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--text-2)}
+.key li{display:flex;align-items:center;gap:6px}
+.key i{display:inline-block;width:10px;height:10px}
+.key b{color:var(--ink);font-weight:600}
+.acc{background:var(--acc)}.acc2{background:var(--acc2)}.acc3{background:var(--acc3)}
+.g1{background:var(--g1)}.g2{background:var(--g2)}.g3{background:var(--g3)}
+i.red{background:var(--red)}
+
+footer{display:flex;justify-content:space-between;gap:16px;margin-top:16px;font-size:12px;color:var(--text-3)}
+
+@media (max-width:960px){
+ .kpis{grid-template-columns:repeat(3,1fr)}
+ .kpi:nth-child(4){border-left:0;padding-left:0}
+ .kpi:nth-child(-n+3){border-bottom:1px solid var(--rule)}
+ .row.main,.row.half{grid-template-columns:1fr;gap:0}
+ .row > section + section{border-top:1px solid var(--rule)}
+}
+@media (max-width:600px){
+ .wrap{padding:20px 16px 36px}
+ header{flex-direction:column;gap:2px}
+ .kpis{grid-template-columns:repeat(2,1fr)}
+ .kpi{border-left:0!important;padding-left:0!important;border-bottom:1px solid var(--rule)}
+ .tbl{overflow-x:auto} .tbl table{min-width:640px}
+}
+@media print{html{background:#fff}.wrap{padding:0}section{break-inside:avoid}}
+</style></head><body><div class="wrap">
+
+<header>
+ <h1>Activation Tracker &middot; weekly report</h1>
+ <p>Q1 2027 &middot; as of 15 Mar 2027 &middot; 250 corporate clients &middot; sample data</p>
+</header>
+
+<p class="lede">84.4% of due activations are done and <span class='red'>64 are overdue</span>, the oldest 72 days late. 112 accounts need action. Each 1 BDT of activation budget returned BDT 2.11 in orders.</p>
+
+<div class="kpis" role="list">
+ <div class="kpi" role="listitem"><span>Activations completed</span><b>383</b><small>of 563 planned</small></div>
+ <div class="kpi" role="listitem"><span>Completion rate, of those due</span><b>84.4%</b></div>
+ <div class="kpi late" role="listitem"><span>Overdue</span><b>64</b></div>
+ <div class="kpi" role="listitem"><span>Due in the next 7 days</span><b>42</b></div>
+ <div class="kpi" role="listitem"><span>Q1 revenue so far (BDT)</span><b>112.0M</b></div>
+ <div class="kpi" role="listitem"><span>Revenue per 1 BDT of budget</span><b>2.11</b></div>
 </div>
-<div class="grid">
- <div class="card"><h2>Weekly revenue (BDT, full weeks): total vs. from completed activations</h2><canvas id="weekly" height="120"></canvas></div>
- <div class="card"><h2>Activation status</h2><canvas id="status"></canvas></div>
- <div class="card"><h2>Return per 1 BDT spent, by activation type</h2><canvas id="types" height="120"></canvas></div>
- <div class="card"><h2>Account health</h2><canvas id="health"></canvas></div>
- <div class="card"><h2>Accounts to act on this week</h2>
-  <table><tr><th>Company</th><th>Industry</th><th>Staff</th><th>Flag</th><th>Last 4 wks</th><th>Suggested action</th></tr><tr><td>Summit Rupsha Telecom</td><td>Telecom</td><td>2,960</td><td><span class='tag declining'>Declining</span></td><td>-36%</td><td>Call the account; run a discount code drop to win staff back</td></tr><tr><td>Apex Crest Academy</td><td>Education</td><td>2,919</td><td><span class='tag declining'>Declining</span></td><td>-28%</td><td>Call the account; run a discount code drop to win staff back</td></tr><tr><td>Nova Vertex Foundation</td><td>NGO</td><td>2,661</td><td><span class='tag declining'>Declining</span></td><td>-25%</td><td>Call the account; run a discount code drop to win staff back</td></tr><tr><td>Apex Bengal Tech</td><td>IT & Software</td><td>1,801</td><td><span class='tag declining'>Declining</span></td><td>-21%</td><td>Call the account; run a discount code drop to win staff back</td></tr><tr><td>Apex Prime Tech</td><td>IT & Software</td><td>5,352</td><td><span class='tag never'>Never activated</span></td><td>+15%</td><td>Book a first activation (office stall or sampling day)</td></tr><tr><td>Padma Crest Foods</td><td>FMCG</td><td>4,506</td><td><span class='tag never'>Never activated</span></td><td>-20%</td><td>Book a first activation (office stall or sampling day)</td></tr><tr><td>Bengal Tara Telecom</td><td>Telecom</td><td>3,744</td><td><span class='tag never'>Never activated</span></td><td>+1%</td><td>Book a first activation (office stall or sampling day)</td></tr><tr><td>Atlas Karnaphuli Bank</td><td>Banking</td><td>3,299</td><td><span class='tag never'>Never activated</span></td><td>+13%</td><td>Book a first activation (office stall or sampling day)</td></tr><tr><td>Atlas Nova Power</td><td>Energy</td><td>4,613</td><td><span class='tag untapped'>Untapped</span></td><td>+23%</td><td>Large workforce, low spend: plan a wellness week to lift awareness</td></tr><tr><td>Zenith Meghna Foods</td><td>FMCG</td><td>2,407</td><td><span class='tag untapped'>Untapped</span></td><td>+28%</td><td>Large workforce, low spend: plan a wellness week to lift awareness</td></tr><tr><td>Apex Meghna Power</td><td>Energy</td><td>2,238</td><td><span class='tag untapped'>Untapped</span></td><td>-11%</td><td>Large workforce, low spend: plan a wellness week to lift awareness</td></tr><tr><td>Sonar Crest Foods</td><td>FMCG</td><td>1,724</td><td><span class='tag untapped'>Untapped</span></td><td>+12%</td><td>Large workforce, low spend: plan a wellness week to lift awareness</td></tr></table></div>
- <div class="card"><h2>Completed vs overdue, by account manager</h2><canvas id="mgr" height="260"></canvas></div>
+
+<div class="row main block">
+ <section>
+  <h2>64 activations are overdue; the oldest is a discount code drop at Jamuna Prime Logistics, 72 days late</h2>
+  <p class="sub">The 10 most overdue activations. The full list is on the Overdue sheet of the Excel report.</p>
+  <div class="tbl"><table id="overdue">
+   <thead><tr><th>Company</th><th>Activation</th><th>Owner</th><th class="num">Planned</th><th class="num">Days late</th></tr></thead>
+   <tbody><tr><td class='co'>Jamuna Prime Logistics</td><td>Discount code drop</td><td>Tanvir</td><td class='num'>02 Jan</td><td class='num red'>72</td></tr><tr><td class='co'>Tara Orion Pharma</td><td>Discount code drop</td><td>Ayesha</td><td class='num'>03 Jan</td><td class='num red'>71</td></tr><tr><td class='co'>Karnaphuli Delta Logistics</td><td>Sampling day</td><td>Ayesha</td><td class='num'>05 Jan</td><td class='num red'>69</td></tr><tr><td class='co'>Zenith Vertex Foods</td><td>Discount code drop</td><td>Sadia</td><td class='num'>06 Jan</td><td class='num red'>68</td></tr><tr><td class='co'>Rupsha Crest Foods</td><td>Sampling day</td><td>Ayesha</td><td class='num'>06 Jan</td><td class='num red'>68</td></tr><tr><td class='co'>Vertex Jamuna Academy</td><td>Office stall</td><td>Rafi</td><td class='num'>08 Jan</td><td class='num red'>66</td></tr><tr><td class='co'>Lumen Rupsha Pharma</td><td>Sampling day</td><td>Rafi</td><td class='num'>09 Jan</td><td class='num red'>65</td></tr><tr><td class='co'>Prime Rupsha Apparels</td><td>Wellness week</td><td>Sadia</td><td class='num'>10 Jan</td><td class='num red'>64</td></tr><tr><td class='co'>Summit Nova Foundation</td><td>Wellness week</td><td>Nabila</td><td class='num'>11 Jan</td><td class='num red'>63</td></tr><tr><td class='co'>Karnaphuli Summit Logistics</td><td>Sampling day</td><td>Nabila</td><td class='num'>12 Jan</td><td class='num red'>62</td></tr></tbody></table></div>
+ </section>
+ <section>
+  <h3>Rafi has the highest overdue share: 12 of 74 (16%)</h3>
+  <p class="sub">Activations due so far, by account manager.</p>
+  <div class="chart small" style="height:300px"><canvas id="mgr" role="img" aria-label="Stacked bars of completed and overdue activations by account manager"></canvas></div>
+ </section>
 </div>
-<p class="note">Auto-generated by tracker.py. All companies, people and figures are fictional sample data.</p>
-</main>
+
+<section>
+ <h2>112 of 250 accounts need action; declining is the largest group (58)</h2>
+ <p class="sub">Every client gets one flag. &ldquo;Last 4 wks&rdquo; is the change in revenue against the four weeks before.</p>
+ <div class='strip' aria-hidden='true'><i class='acc' style='width:23.20%' title='Declining: 58'></i><i class='acc2' style='width:15.60%' title='Never activated: 39'></i><i class='acc3' style='width:6.00%' title='Untapped: 15'></i><i class='g2' style='width:19.20%' title='Growing: 48'></i><i class='g3' style='width:36.00%' title='Stable: 90'></i></div><ul class='key'><li><i class='acc'></i>Declining <b>58</b></li><li><i class='acc2'></i>Never activated <b>39</b></li><li><i class='acc3'></i>Untapped <b>15</b></li><li><i class='g2'></i>Growing <b>48</b></li><li><i class='g3'></i>Stable <b>90</b></li></ul>
+ <div class="tbl"><table id="accounts">
+  <thead><tr><th>Company</th><th>Industry</th><th class="num">Staff</th><th>Flag</th><th class="num">Last 4 wks</th><th>Suggested action</th></tr></thead>
+  <tbody><tr><td class='co'>Summit Rupsha Telecom</td><td>Telecom</td><td class='num'>2,960</td><td><span class='flag declining'>Declining</span></td><td class='num'>-36%</td><td class='act'>Call the account; run a discount code drop to win staff back</td></tr><tr><td class='co'>Apex Crest Academy</td><td>Education</td><td class='num'>2,919</td><td><span class='flag declining'>Declining</span></td><td class='num'>-28%</td><td class='act'>Call the account; run a discount code drop to win staff back</td></tr><tr><td class='co'>Nova Vertex Foundation</td><td>NGO</td><td class='num'>2,661</td><td><span class='flag declining'>Declining</span></td><td class='num'>-25%</td><td class='act'>Call the account; run a discount code drop to win staff back</td></tr><tr><td class='co'>Apex Bengal Tech</td><td>IT &amp; Software</td><td class='num'>1,801</td><td><span class='flag declining'>Declining</span></td><td class='num'>-21%</td><td class='act'>Call the account; run a discount code drop to win staff back</td></tr><tr><td class='co'>Apex Prime Tech</td><td>IT &amp; Software</td><td class='num'>5,352</td><td><span class='flag never'>Never activated</span></td><td class='num'>+15%</td><td class='act'>Book a first activation (office stall or sampling day)</td></tr><tr><td class='co'>Padma Crest Foods</td><td>FMCG</td><td class='num'>4,506</td><td><span class='flag never'>Never activated</span></td><td class='num'>-20%</td><td class='act'>Book a first activation (office stall or sampling day)</td></tr><tr><td class='co'>Bengal Tara Telecom</td><td>Telecom</td><td class='num'>3,744</td><td><span class='flag never'>Never activated</span></td><td class='num'>+1%</td><td class='act'>Book a first activation (office stall or sampling day)</td></tr><tr><td class='co'>Atlas Karnaphuli Bank</td><td>Banking</td><td class='num'>3,299</td><td><span class='flag never'>Never activated</span></td><td class='num'>+13%</td><td class='act'>Book a first activation (office stall or sampling day)</td></tr><tr><td class='co'>Atlas Nova Power</td><td>Energy</td><td class='num'>4,613</td><td><span class='flag untapped'>Untapped</span></td><td class='num'>+23%</td><td class='act'>Large workforce, low spend: plan a wellness week to lift awareness</td></tr><tr><td class='co'>Zenith Meghna Foods</td><td>FMCG</td><td class='num'>2,407</td><td><span class='flag untapped'>Untapped</span></td><td class='num'>+28%</td><td class='act'>Large workforce, low spend: plan a wellness week to lift awareness</td></tr><tr><td class='co'>Apex Meghna Power</td><td>Energy</td><td class='num'>2,238</td><td><span class='flag untapped'>Untapped</span></td><td class='num'>-11%</td><td class='act'>Large workforce, low spend: plan a wellness week to lift awareness</td></tr><tr><td class='co'>Sonar Crest Foods</td><td>FMCG</td><td class='num'>1,724</td><td><span class='flag untapped'>Untapped</span></td><td class='num'>+12%</td><td class='act'>Large workforce, low spend: plan a wellness week to lift awareness</td></tr></tbody></table></div>
+</section>
+
+<section>
+ <h2>Email campaigns return BDT 10.71 per 1 BDT spent; wellness weeks return 0.98, less than they cost</h2>
+ <p class="sub">Revenue from completed activations &divide; their budget, by type. The dashed line at 1 is break-even.</p>
+ <div class="chart big"><canvas id="types" role="img" aria-label="Bar chart of revenue per 1 BDT of budget by activation type"></canvas></div>
+</section>
+
+<div class="row half block">
+ <section>
+  <h3>Completed activations drove 13% of full-week revenue</h3>
+  <p class="sub">Weekly revenue, BDT, full weeks only.</p>
+  <div class="chart small"><canvas id="weekly" role="img" aria-label="Line chart of weekly revenue"></canvas></div>
+ </section>
+ <section>
+  <h3>383 of 563 activations completed, 64 overdue</h3>
+  <p class="sub">All activations planned this quarter.</p>
+  <div class='strip' aria-hidden='true'><i class='acc' style='width:68.03%' title='Completed: 383'></i><i class='red' style='width:11.37%' title='Overdue: 64'></i><i class='g1' style='width:7.46%' title='Due this week: 42'></i><i class='g2' style='width:10.30%' title='Upcoming: 58'></i><i class='g3' style='width:2.84%' title='Cancelled: 16'></i></div><ul class='key'><li><i class='acc'></i>Completed <b>383</b></li><li><i class='red'></i>Overdue <b>64</b></li><li><i class='g1'></i>Due this week <b>42</b></li><li><i class='g2'></i>Upcoming <b>58</b></li><li><i class='g3'></i>Cancelled <b>16</b></li></ul>
+ </section>
+</div>
+
+<footer><span>Generated by tracker.py from the files in data/. Re-run any week: python tracker.py --as-of YYYY-MM-DD</span>
+<span>All companies, people and figures are fictional.</span></footer>
+</div>
+
 <script>
-const D = {"weeks": ["01 Jan", "08 Jan", "15 Jan", "22 Jan", "29 Jan", "05 Feb", "12 Feb", "19 Feb", "26 Feb", "05 Mar"], "weekly": [10271209, 10480555, 10672565, 10636089, 10314646, 10384748, 10472849, 10945655, 11264630, 10568851], "weekly_act": [607303, 1131655, 1642977, 1491892, 1127404, 1198441, 1245206, 2001213, 1445777, 1470676], "status_labels": ["Completed", "Overdue", "Due this week", "Upcoming", "Cancelled"], "status": [383, 64, 42, 58, 16], "health_labels": ["Growing", "Stable", "Untapped", "Declining", "Never activated"], "health": [48, 90, 15, 58, 39], "types": ["Email campaign", "Discount code drop", "Webinar", "Sampling day", "Office stall", "Wellness week"], "type_roi": [10.71, 4.86, 4.74, 1.81, 1.77, 0.98], "managers": ["Ayesha", "Imran", "Nabila", "Rafi", "Sadia", "Tanvir"], "m_done": [84, 50, 64, 62, 63, 60], "m_overdue": [11, 9, 11, 12, 11, 10]};
-const blue='#1f3a93', light='#8fa8e8';
-new Chart(document.getElementById('weekly'),{type:'line',data:{labels:D.weeks,datasets:[
- {label:'All orders',data:D.weekly,borderColor:blue,backgroundColor:blue,tension:.3},
- {label:'Orders linked to a completed activation',data:D.weekly_act,borderColor:'#27ae60',backgroundColor:'#27ae60',tension:.3}]},
- options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true}}}});
-new Chart(document.getElementById('status'),{type:'doughnut',data:{labels:D.status_labels,datasets:[{data:D.status,
- backgroundColor:['#27ae60','#c0392b','#f1c40f',light,'#bbb']}]},options:{plugins:{legend:{position:'bottom'}}}});
-new Chart(document.getElementById('types'),{type:'bar',data:{labels:D.types,datasets:[{label:'BDT returned per 1 BDT',data:D.type_roi,backgroundColor:blue}]},
- options:{indexAxis:'y',plugins:{legend:{display:false}}}});
-new Chart(document.getElementById('health'),{type:'doughnut',data:{labels:D.health_labels,datasets:[{data:D.health,
- backgroundColor:['#27ae60',light,'#f1c40f','#c0392b','#e67e22']}]},options:{plugins:{legend:{position:'bottom'}}}});
-new Chart(document.getElementById('mgr'),{type:'bar',data:{labels:D.managers,datasets:[
- {label:'Completed',data:D.m_done,backgroundColor:'#27ae60'},{label:'Overdue',data:D.m_overdue,backgroundColor:'#c0392b'}]},
- options:{plugins:{legend:{position:'bottom'}},scales:{x:{stacked:true},y:{stacked:true}}}});
+const D = {"weeks": ["01 Jan", "08 Jan", "15 Jan", "22 Jan", "29 Jan", "05 Feb", "12 Feb", "19 Feb", "26 Feb", "05 Mar"], "weekly": [10271209, 10480555, 10672565, 10636089, 10314646, 10384748, 10472849, 10945655, 11264630, 10568851], "weekly_act": [607303, 1131655, 1642977, 1491892, 1127404, 1198441, 1245206, 2001213, 1445777, 1470676], "status_labels": ["Completed", "Overdue", "Due this week", "Upcoming", "Cancelled"], "status": [383, 64, 42, 58, 16], "health_labels": ["Growing", "Stable", "Untapped", "Declining", "Never activated"], "health": [48, 90, 15, 58, 39], "types": ["Email campaign", "Discount code drop", "Webinar", "Sampling day", "Office stall", "Wellness week"], "type_roi": [10.71, 4.86, 4.74, 1.81, 1.77, 0.98], "managers": ["Ayesha", "Imran", "Nabila", "Rafi", "Sadia", "Tanvir"], "m_done": [84, 50, 64, 62, 63, 60], "m_overdue": [11, 9, 11, 12, 11, 10], "big_status": "383", "big_health": "112"};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {ink: css('--ink'), t2: css('--text-2'), rule: css('--faint'), acc: css('--acc'),
+           g1: css('--g1'), g2: css('--g2'), red: css('--red'), bg: css('--bg')};
+Chart.defaults.font.family = css('--sans');
+Chart.defaults.font.size = 12;
+Chart.defaults.color = C.t2;
+Chart.defaults.maintainAspectRatio = false;
+Chart.defaults.animation = matchMedia('(prefers-reduced-motion: reduce)').matches ? false : {duration: 300};
+Chart.defaults.plugins.legend.position = 'bottom';
+Chart.defaults.plugins.legend.align = 'start';
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.boxHeight = 10;
+Chart.defaults.plugins.tooltip.backgroundColor = C.ink;
+Chart.defaults.plugins.tooltip.cornerRadius = 0;
+const grid = {color: C.rule, drawTicks: false}, noGrid = {display: false};
+const money = v => v >= 1e6 ? (v / 1e6).toFixed(0) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : v;
+
+// main chart: return per taka by activation type
+const breakEven = {id: 'breakEven', afterDatasetsDraw(ch) {
+ const x = ch.scales.x.getPixelForValue(1), a = ch.chartArea, g = ch.ctx;
+ g.save(); g.strokeStyle = C.ink; g.setLineDash([4, 3]); g.lineWidth = 1;
+ g.beginPath(); g.moveTo(x, a.top); g.lineTo(x, a.bottom); g.stroke();
+ g.setLineDash([]); g.fillStyle = C.t2; g.font = '11px ' + css('--sans'); g.fillText('break-even', x + 4, a.bottom - 4);
+ g.restore();}};
+const valueLabels = {id: 'valueLabels', afterDatasetsDraw(ch) {
+ const g = ch.ctx; g.save(); g.fillStyle = C.ink; g.font = '600 12px ' + css('--sans'); g.textBaseline = 'middle';
+ ch.getDatasetMeta(0).data.forEach((bar, i) => g.fillText(D.type_roi[i].toFixed(2), bar.x + 6, bar.y));
+ g.restore();}};
+new Chart(document.getElementById('types'), {type: 'bar', plugins: [breakEven, valueLabels],
+ data: {labels: D.types, datasets: [{label: 'BDT back per 1 BDT', data: D.type_roi,
+  backgroundColor: D.type_roi.map((v, i) => i === 0 ? C.acc : C.g1), barPercentage: .72}]},
+ options: {indexAxis: 'y', layout: {padding: {right: 40}}, plugins: {legend: {display: false},
+   tooltip: {callbacks: {label: c => ' ' + c.parsed.x.toFixed(2) + ' BDT back per 1 BDT'}}},
+  scales: {x: {beginAtZero: true, grid, border: {display: false}},
+           y: {grid: noGrid, border: {color: C.ink}, ticks: {color: C.ink, font: {size: 13}}}}}});
+
+// supporting: completed vs overdue by manager (red only for overdue)
+new Chart(document.getElementById('mgr'), {type: 'bar',
+ data: {labels: D.managers, datasets: [
+  {label: 'Completed', data: D.m_done, backgroundColor: C.g2, barPercentage: .65},
+  {label: 'Overdue', data: D.m_overdue, backgroundColor: C.red, barPercentage: .65}]},
+ options: {indexAxis: 'y', plugins: {tooltip: {mode: 'index'}},
+  scales: {x: {stacked: true, grid, border: {display: false}},
+           y: {stacked: true, grid: noGrid, border: {color: C.ink}, ticks: {color: C.ink}}}}});
+
+// supporting: weekly revenue
+new Chart(document.getElementById('weekly'), {type: 'line',
+ data: {labels: D.weeks, datasets: [
+  {label: 'All orders', data: D.weekly, borderColor: C.g1, backgroundColor: C.g1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .2},
+  {label: 'Linked to a completed activation', data: D.weekly_act, borderColor: C.acc, backgroundColor: C.acc, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .2}]},
+ options: {interaction: {mode: 'index', intersect: false},
+  plugins: {tooltip: {callbacks: {label: c => ' ' + c.dataset.label + ': BDT ' + c.parsed.y.toLocaleString()}}},
+  scales: {x: {grid: noGrid, border: {color: C.ink}, ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: 6}},
+           y: {beginAtZero: true, grid, border: {display: false}, ticks: {callback: money}}}}});
 </script></body></html>
